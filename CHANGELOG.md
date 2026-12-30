@@ -2,6 +2,8 @@
 
 ### Fixed
 
+- **settings**: let fields be reordered by dragging
+- **settings**: show icons instead of raw unicode escapes
 - **settings**: use one default field list for extraction, display and export
 - **fields**: show extracted fields in the order set in settings
 
