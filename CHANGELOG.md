@@ -1,3 +1,10 @@
+## v0.2.2 (2026-12-30)
+
+### Fixed
+
+- **settings**: use one default field list for extraction, display and export
+- **fields**: show extracted fields in the order set in settings
+
 ## v0.2.1 (2026-10-06)
 
 ### Fixed
