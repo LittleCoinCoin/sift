@@ -11,6 +11,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import { receipts } from './stores/receipts.svelte';
   import type { ReceiptEntry } from './stores/receipts.svelte';
+  import { orderFields } from './stores/field-order';
   import { showToast } from './stores/log';
   import { job, type JobConfig } from './stores/job.svelte';
   import FileSearchBar from './FileSearchBar.svelte';
@@ -745,7 +746,7 @@
 
             <div class="fields-body">
               {#if record && record.fields}
-                {#each Object.entries(record.fields).sort(([a], [b]) => a.localeCompare(b)) as [key, value] (key)}
+                {#each orderFields(record.fields, settings.json_schema_keys) as [key, value] (key)}
                   <div class="field-group">
                     <label for="field-{key}">{key.replace(/_/g, ' ')}</label>
                     <input
