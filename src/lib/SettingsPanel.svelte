@@ -3,8 +3,6 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
 
-  const DEFAULT_SCHEMA_KEYS = ['date', 'category', 'entity', 'amount', 'payment_method'];
-
   type SystemPrompt = { id: string; name: string; content: string };
 
   // Persisted settings
@@ -13,7 +11,7 @@
   let extractionUrl = $state('');
   let extractionModel = $state('');
   let receiptDirs: string[] = $state([]);
-  let jsonSchemaKeys: string[] = $state([...DEFAULT_SCHEMA_KEYS]);
+  let jsonSchemaKeys: string[] = $state([]);
   let systemPrompts: SystemPrompt[] = $state([]);
   let activePromptId = $state('');
   let promptContent = $state('');
@@ -101,7 +99,7 @@
       extractionUrl = s.extraction_url ?? '';
       extractionModel = s.extraction_model ?? '';
       receiptDirs = s.receipt_dirs ?? [];
-      jsonSchemaKeys = s.json_schema_keys?.length ? s.json_schema_keys : [...DEFAULT_SCHEMA_KEYS];
+      jsonSchemaKeys = s.json_schema_keys;
       systemPrompts = s.system_prompts ?? [];
       activePromptId = s.active_system_prompt_id ?? systemPrompts[0]?.id ?? '';
     } catch {

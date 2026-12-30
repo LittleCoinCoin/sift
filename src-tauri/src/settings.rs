@@ -7,6 +7,11 @@ pub const DEFAULT_SYSTEM_PROMPT_ID: &str = "default-v1";
 pub const DEFAULT_SYSTEM_PROMPT_NAME: &str = "Default v1";
 pub const DEFAULT_SYSTEM_PROMPT_CONTENT: &str = "You are a data extraction assistant. Given a receipt transcription, extract ONLY these fields and return a single JSON object with no other text:\n  { {schema_keys} }\nFor any field you cannot find, use an empty string.";
 
+/// Fields extracted when the user has configured none. Their order is the
+/// order of the prompt, the details pane and the CSV columns.
+const DEFAULT_JSON_SCHEMA_KEYS: [&str; 5] =
+    ["date", "category", "entity", "amount", "payment_method"];
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct SystemPrompt {
     /// Stable identifier for this prompt (e.g. `"default-v1"`).
@@ -37,7 +42,8 @@ pub struct Settings {
     /// Ordered list of directories to scan for receipt files.
     #[serde(default)]
     pub receipt_dirs: Vec<String>,
-    /// Ordered list of field names to extract. Deserialized from the legacy `"csv_columns"` key.
+    /// Ordered list of field names to extract; never empty once loaded through
+    /// [`get_settings`]. Deserialized from the legacy `"csv_columns"` key.
     #[serde(default, alias = "csv_columns")]
     pub json_schema_keys: Vec<String>,
     /// All configured system prompts; defaults to a single built-in prompt.
@@ -56,6 +62,10 @@ fn default_system_prompts() -> Vec<SystemPrompt> {
     }]
 }
 
+fn default_json_schema_keys() -> Vec<String> {
+    DEFAULT_JSON_SCHEMA_KEYS.map(String::from).to_vec()
+}
+
 fn default_active_system_prompt_id() -> String {
     DEFAULT_SYSTEM_PROMPT_ID.into()
 }
@@ -69,9 +79,21 @@ impl Default for Settings {
             extraction_model: String::new(),
             receipt_dir: String::new(),
             receipt_dirs: Vec::new(),
-            json_schema_keys: Vec::new(),
+            json_schema_keys: default_json_schema_keys(),
             system_prompts: default_system_prompts(),
             active_system_prompt_id: default_active_system_prompt_id(),
+        }
+    }
+}
+
+impl Settings {
+    /// Upgrade legacy fields and fill in the values that must not stay empty.
+    fn normalize(&mut self) {
+        if self.receipt_dirs.is_empty() && !self.receipt_dir.is_empty() {
+            self.receipt_dirs.push(std::mem::take(&mut self.receipt_dir));
+        }
+        if self.json_schema_keys.is_empty() {
+            self.json_schema_keys = default_json_schema_keys();
         }
     }
 }
@@ -98,9 +120,7 @@ pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
     }
     let data = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let mut settings: Settings = serde_json::from_str(&data).map_err(|e| e.to_string())?;
-    if settings.receipt_dirs.is_empty() && !settings.receipt_dir.is_empty() {
-        settings.receipt_dirs.push(std::mem::take(&mut settings.receipt_dir));
-    }
+    settings.normalize();
     Ok(settings)
 }
 
@@ -149,7 +169,7 @@ mod tests {
         assert!(s.ocr_model.is_empty());
         assert!(s.extraction_url.is_empty());
         assert!(s.extraction_model.is_empty());
-        assert!(s.json_schema_keys.is_empty());
+        assert_eq!(s.json_schema_keys, DEFAULT_JSON_SCHEMA_KEYS);
         assert_eq!(s.active_system_prompt_id, DEFAULT_SYSTEM_PROMPT_ID);
         assert_eq!(s.system_prompts.len(), 1);
         let prompt = &s.system_prompts[0];
@@ -171,10 +191,7 @@ mod tests {
     fn settings_receipt_dir_migrates_to_receipt_dirs() {
         let json = r#"{"url":"http://localhost","receipt_dir":"/tmp/receipts"}"#;
         let mut s: Settings = serde_json::from_str(json).unwrap();
-        // simulate get_settings migration branch
-        if s.receipt_dirs.is_empty() && !s.receipt_dir.is_empty() {
-            s.receipt_dirs.push(std::mem::take(&mut s.receipt_dir));
-        }
+        s.normalize();
         assert_eq!(s.receipt_dirs, vec!["/tmp/receipts"]);
         // skip_serializing_if omits the legacy field on save
         let out = serde_json::to_string(&s).unwrap();
@@ -187,6 +204,20 @@ mod tests {
         let json = r#"{"url":"http://localhost","csv_columns":["vendor","total","date"]}"#;
         let s: Settings = serde_json::from_str(json).unwrap();
         assert_eq!(s.json_schema_keys, vec!["vendor", "total", "date"]);
+    }
+
+    #[test]
+    fn normalize_fills_in_schema_keys_only_when_none_are_saved() {
+        for json in ["{}", r#"{"json_schema_keys":[]}"#] {
+            let mut s: Settings = serde_json::from_str(json).unwrap();
+            s.normalize();
+            assert_eq!(s.json_schema_keys, DEFAULT_JSON_SCHEMA_KEYS);
+        }
+
+        let mut s: Settings =
+            serde_json::from_str(r#"{"json_schema_keys":["vendor","amount"]}"#).unwrap();
+        s.normalize();
+        assert_eq!(s.json_schema_keys, ["vendor", "amount"]);
     }
 
     #[test]

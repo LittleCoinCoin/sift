@@ -237,10 +237,7 @@
     if (!outputPath) return;
     exporting = true;
     try {
-      const keys = settings.json_schema_keys?.length
-        ? settings.json_schema_keys
-        : ['date', 'category', 'entity', 'amount', 'payment_method', 'source_path'];
-      await invoke('export_csv', { records: processed, keys, outputPath });
+      await invoke('export_csv', { records: processed, outputPath });
       showToast('success', `Exported ${processed.length} receipt(s) to CSV.`);
     } catch (e: unknown) {
       showToast('error', `Export failed: ${e instanceof Error ? e.message : String(e)}`);

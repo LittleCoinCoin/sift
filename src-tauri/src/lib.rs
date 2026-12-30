@@ -17,20 +17,15 @@ use tauri::Emitter;
 fn export_csv(
     app: tauri::AppHandle,
     records: Vec<ReceiptRecord>,
-    keys: Vec<String>,
     output_path: String,
 ) -> Result<(), String> {
     emit_log(&app, LogLevel::Info, format!("Exporting {} record(s) to {}", records.len(), output_path));
-    let resolved_keys = if keys.is_empty() {
-        export::default_keys()
-    } else {
-        keys
-    };
-    export::export_csv(records, resolved_keys, std::path::Path::new(&output_path))
-        .map_err(|e| {
-            emit_log(&app, LogLevel::Error, format!("Export failed: {}", e));
-            e.to_string()
-        })?;
+    settings::get_settings(app.clone())
+        .and_then(|s| {
+            export::export_csv(records, s.json_schema_keys, std::path::Path::new(&output_path))
+                .map_err(|e| e.to_string())
+        })
+        .inspect_err(|e| emit_log(&app, LogLevel::Error, format!("Export failed: {}", e)))?;
     emit_log(&app, LogLevel::Success, format!("Exported to {}", output_path));
     Ok(())
 }
