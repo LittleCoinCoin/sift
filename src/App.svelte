@@ -17,8 +17,18 @@
 
   let showSettings = $state(false);
 
+  // With Tauri's file-drop handler off, the webview would open a file dropped
+  // on the window in place of the app. Refuse files; leave other drags alone.
+  function refuseFiles(e: DragEvent) {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'none';
+  }
+
   onMount(() => { initLogStore(); initJobStore(); initUpdaterStore(); });
 </script>
+
+<svelte:window ondragover={refuseFiles} ondrop={refuseFiles} />
 
 <Caustics />
 <JobProgressOverlay />

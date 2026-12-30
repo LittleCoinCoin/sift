@@ -228,6 +228,8 @@
   // Drag-and-drop helpers
   // Reorder happens on ondrop, not ondragover — mutating the list mid-drag
   // destroys the dragged DOM node in WebKit's keyed list re-render.
+  // Needs `dragDropEnabled: false` in tauri.conf.json: Tauri's own file-drop
+  // handler otherwise keeps every dragover and drop from reaching the page.
   function onDragStart(e: DragEvent, i: number) {
     e.dataTransfer?.setData('text/plain', String(i));
     draggingIdx = i;
