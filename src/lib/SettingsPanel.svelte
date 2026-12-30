@@ -2,10 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
-
-  const DEFAULT_SCHEMA_KEYS = ['date', 'category', 'entity', 'amount', 'payment_method'];
-
-  type SystemPrompt = { id: string; name: string; content: string };
+  import { loadSettings, saveSettings as persistSettings, type SystemPrompt } from './stores/settings';
 
   // Persisted settings
   let url = $state('');
@@ -13,7 +10,7 @@
   let extractionUrl = $state('');
   let extractionModel = $state('');
   let receiptDirs: string[] = $state([]);
-  let jsonSchemaKeys: string[] = $state([...DEFAULT_SCHEMA_KEYS]);
+  let jsonSchemaKeys: string[] = $state([]);
   let systemPrompts: SystemPrompt[] = $state([]);
   let activePromptId = $state('');
   let promptContent = $state('');
@@ -86,22 +83,13 @@
 
   onMount(async () => {
     try {
-      const s = await invoke<{
-        url: string;
-        ocr_model: string;
-        extraction_url: string;
-        extraction_model: string;
-        receipt_dirs: string[];
-        json_schema_keys: string[];
-        system_prompts: SystemPrompt[];
-        active_system_prompt_id: string;
-      }>('get_settings');
+      const s = await loadSettings();
       url = s.url ?? '';
       model = s.ocr_model ?? '';
       extractionUrl = s.extraction_url ?? '';
       extractionModel = s.extraction_model ?? '';
       receiptDirs = s.receipt_dirs ?? [];
-      jsonSchemaKeys = s.json_schema_keys?.length ? s.json_schema_keys : [...DEFAULT_SCHEMA_KEYS];
+      jsonSchemaKeys = s.json_schema_keys;
       systemPrompts = s.system_prompts ?? [];
       activePromptId = s.active_system_prompt_id ?? systemPrompts[0]?.id ?? '';
     } catch {
@@ -223,17 +211,15 @@
   }
 
   async function saveSettings() {
-    await invoke('save_settings', {
-      settings: {
-        url,
-        ocr_model: model,
-        extraction_url: extractionUrl,
-        extraction_model: extractionModel,
-        receipt_dirs: receiptDirs,
-        json_schema_keys: jsonSchemaKeys,
-        system_prompts: systemPrompts,
-        active_system_prompt_id: activePromptId,
-      },
+    await persistSettings({
+      url,
+      ocr_model: model,
+      extraction_url: extractionUrl,
+      extraction_model: extractionModel,
+      receipt_dirs: receiptDirs,
+      json_schema_keys: jsonSchemaKeys,
+      system_prompts: systemPrompts,
+      active_system_prompt_id: activePromptId,
     });
     saveMsg = 'Saved';
     setTimeout(() => (saveMsg = ''), 2000);
@@ -242,6 +228,8 @@
   // Drag-and-drop helpers
   // Reorder happens on ondrop, not ondragover — mutating the list mid-drag
   // destroys the dragged DOM node in WebKit's keyed list re-render.
+  // Needs `dragDropEnabled: false` in tauri.conf.json: Tauri's own file-drop
+  // handler otherwise keeps every dragover and drop from reaching the page.
   function onDragStart(e: DragEvent, i: number) {
     e.dataTransfer?.setData('text/plain', String(i));
     draggingIdx = i;
@@ -310,7 +298,7 @@
     tabindex="0"
   >
   {#if activeTab === 'ocr'}
-  <!-- \u2500\u2500 Endpoint \u2500\u2500 -->
+  <!-- ── Endpoint ── -->
   <section class="settings-section">
     <h3 class="section-heading">API Endpoint</h3>
     <div class="field-row">
@@ -329,12 +317,12 @@
         onclick={ping}
         disabled={!url || pingStatus === 'loading'}
       >
-        {#if pingStatus === 'loading'}Pinging\u2026{:else if pingStatus === 'ok'}\u2713 Online{:else if pingStatus === 'fail'}\u2717 Offline{:else}Ping{/if}
+        {#if pingStatus === 'loading'}Pinging…{:else if pingStatus === 'ok'}✓ Online{:else if pingStatus === 'fail'}✗ Offline{:else}Ping{/if}
       </button>
     </div>
   </section>
 
-  <!-- \u2500\u2500 API Key \u2500\u2500 -->
+  <!-- ── API Key ── -->
   <section class="settings-section">
     <h3 class="section-heading">API Key</h3>
     {#if keyStored}
@@ -347,7 +335,7 @@
         <input
           class="input"
           type="password"
-          placeholder="sk-\u2026"
+          placeholder="sk-…"
           bind:value={keyInput}
           aria-label="API key"
           autocomplete="new-password"
@@ -357,7 +345,7 @@
     {/if}
   </section>
 
-  <!-- \u2500\u2500 OCR Model \u2500\u2500 -->
+  <!-- ── OCR Model ── -->
   <section class="settings-section">
     <h3 class="section-heading">OCR Model</h3>
     <div class="field-row">
@@ -371,7 +359,7 @@
         {/if}
       </select>
       <button class="btn" onclick={loadModels} disabled={!url || modelsLoading}>
-        {modelsLoading ? 'Loading\u2026' : 'Load models'}
+        {modelsLoading ? 'Loading…' : 'Load models'}
       </button>
     </div>
     {#if modelsError}
@@ -379,7 +367,7 @@
     {/if}
   </section>
   {:else if activeTab === 'text'}
-  <!-- \u2500\u2500 Text Processing Endpoint \u2500\u2500 -->
+  <!-- ── Text Processing Endpoint ── -->
   <section class="settings-section">
     <h3 class="section-heading">Text Processing Endpoint</h3>
     <div class="field-row">
@@ -393,7 +381,7 @@
     </div>
   </section>
 
-  <!-- \u2500\u2500 Text Processing API Key \u2500\u2500 -->
+  <!-- ── Text Processing API Key ── -->
   <section class="settings-section">
     <h3 class="section-heading">Text Processing API Key</h3>
     {#if extractionKeyStored}
@@ -406,7 +394,7 @@
         <input
           class="input"
           type="password"
-          placeholder="sk-\u2026"
+          placeholder="sk-…"
           bind:value={extractionKeyInput}
           aria-label="Text Processing API key"
           autocomplete="new-password"
@@ -416,7 +404,7 @@
     {/if}
   </section>
 
-  <!-- \u2500\u2500 Text Processing Model \u2500\u2500 -->
+  <!-- ── Text Processing Model ── -->
   <section class="settings-section">
     <h3 class="section-heading">Text Processing Model</h3>
     <div class="field-row">
@@ -430,7 +418,7 @@
         {/if}
       </select>
       <button class="btn" onclick={loadExtractionModels} disabled={!extractionUrl || extractionModelsLoading}>
-        {extractionModelsLoading ? 'Loading\u2026' : 'Load models'}
+        {extractionModelsLoading ? 'Loading…' : 'Load models'}
       </button>
     </div>
     {#if extractionModelsError}
@@ -438,7 +426,7 @@
     {/if}
   </section>
   {:else if activeTab === 'prompt'}
-  <!-- \u2500\u2500 System Prompt \u2500\u2500 -->
+  <!-- ── System Prompt ── -->
   <section class="settings-section">
     <h3 class="section-heading">System Prompt</h3>
     <p class="section-hint">Use <code>{'{schema_keys}'}</code> to inject the JSON schema keys into the prompt.</p>
@@ -494,7 +482,7 @@
     <button class="btn btn--secondary" onclick={addReceiptDir}>+ Add Directory</button>
   </section>
 
-  <!-- \u2500\u2500 Structured Output JSON Schema Keys \u2500\u2500 -->
+  <!-- ── Structured Output JSON Schema Keys ── -->
   <section class="settings-section">
     <h3 class="section-heading">Structured Output JSON Schema Keys</h3>
     <p class="section-hint">
@@ -514,7 +502,7 @@
           ondragend={onDragEnd}
           role="listitem"
         >
-          <span class="drag-handle" aria-hidden="true">\u2837</span>
+          <span class="drag-handle" aria-hidden="true">⠷</span>
           <span class="col-name">{k}</span>
           <button
             class="btn-icon btn--remove"
@@ -522,7 +510,7 @@
             ondragover={(e) => onDragOver(e, i)}
             ondrop={(e) => onDrop(e, i)}
             aria-label={`Remove ${k}`}
-          >\u00d7</button>
+          >×</button>
         </li>
       {/each}
     </ul>
@@ -541,7 +529,7 @@
   {/if}
   </div>
 
-  <!-- \u2500\u2500 Sticky Save footer \u2500\u2500 -->
+  <!-- ── Sticky Save footer ── -->
   <footer class="settings-footer">
     <button class="btn btn--primary btn--wide" onclick={saveSettings}>Save settings</button>
     <span class="save-msg" role="status" aria-live="polite">{saveMsg}</span>

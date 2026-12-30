@@ -3,11 +3,6 @@ use anyhow::Result;
 use std::io::Write as _;
 use std::path::Path;
 
-#[must_use]
-pub fn default_keys() -> Vec<String> {
-    Vec::new()
-}
-
 pub fn export_csv(
     records: Vec<ReceiptRecord>,
     keys: Vec<String>,

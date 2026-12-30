@@ -8,8 +8,6 @@ export interface ReceiptEntry {
   source_mtime: number;
 }
 
-export type EditableField = string;
-
 class ReceiptStore {
   files = $state<ReceiptEntry[]>([]);
   selectedPaths = $state<Set<string>>(new Set());
