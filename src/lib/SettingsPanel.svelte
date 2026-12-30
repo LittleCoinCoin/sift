@@ -2,8 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
-
-  type SystemPrompt = { id: string; name: string; content: string };
+  import { loadSettings, saveSettings as persistSettings, type SystemPrompt } from './stores/settings';
 
   // Persisted settings
   let url = $state('');
@@ -84,16 +83,7 @@
 
   onMount(async () => {
     try {
-      const s = await invoke<{
-        url: string;
-        ocr_model: string;
-        extraction_url: string;
-        extraction_model: string;
-        receipt_dirs: string[];
-        json_schema_keys: string[];
-        system_prompts: SystemPrompt[];
-        active_system_prompt_id: string;
-      }>('get_settings');
+      const s = await loadSettings();
       url = s.url ?? '';
       model = s.ocr_model ?? '';
       extractionUrl = s.extraction_url ?? '';
@@ -221,17 +211,15 @@
   }
 
   async function saveSettings() {
-    await invoke('save_settings', {
-      settings: {
-        url,
-        ocr_model: model,
-        extraction_url: extractionUrl,
-        extraction_model: extractionModel,
-        receipt_dirs: receiptDirs,
-        json_schema_keys: jsonSchemaKeys,
-        system_prompts: systemPrompts,
-        active_system_prompt_id: activePromptId,
-      },
+    await persistSettings({
+      url,
+      ocr_model: model,
+      extraction_url: extractionUrl,
+      extraction_model: extractionModel,
+      receipt_dirs: receiptDirs,
+      json_schema_keys: jsonSchemaKeys,
+      system_prompts: systemPrompts,
+      active_system_prompt_id: activePromptId,
     });
     saveMsg = 'Saved';
     setTimeout(() => (saveMsg = ''), 2000);

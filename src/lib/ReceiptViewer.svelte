@@ -12,6 +12,7 @@
   import { receipts } from './stores/receipts.svelte';
   import type { ReceiptEntry } from './stores/receipts.svelte';
   import { orderFields } from './stores/field-order';
+  import { loadSettings, type AppSettings } from './stores/settings';
   import { showToast } from './stores/log';
   import { job, type JobConfig } from './stores/job.svelte';
   import FileSearchBar from './FileSearchBar.svelte';
@@ -34,22 +35,6 @@
   let imagePane = $state<HTMLDivElement | undefined>(undefined);
 
   // Settings
-  interface SystemPrompt {
-    id: string;
-    name: string;
-    content: string;
-  }
-  interface AppSettings {
-    url: string;
-    ocr_model: string;
-    extraction_url: string;
-    extraction_model: string;
-    receipt_dirs: string[];
-    json_schema_keys: string[];
-    system_prompts: SystemPrompt[];
-    active_system_prompt_id: string;
-  }
-
   let settings = $state<AppSettings>({
     url: '',
     ocr_model: '',
@@ -67,8 +52,7 @@
   $effect(() => {
     (async () => {
       try {
-        const s = await invoke<AppSettings>('get_settings');
-        settings = s;
+        settings = await loadSettings();
       } catch {}
       try {
         apiKey = await invoke<string>('get_api_key');
