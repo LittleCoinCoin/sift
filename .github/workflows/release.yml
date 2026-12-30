@@ -9,8 +9,9 @@
 # `dryrun-<run id>`, never touches a `v*` release, skips `publish` and deletes
 # its draft in `cleanup`.
 #
-# Release PRs come from scripts/release-pr.sh. CI is the only tag author: the
-# `v<version>` tag appears when `publish` turns the verified draft into a release.
+# The version bump rides in the last feature PR of a version, added there with
+# scripts/release-pr.sh. CI is the only tag author: the `v<version>` tag appears
+# when `publish` turns the verified draft into a release.
 #
 # Yank a bad release: `gh release edit vX.Y.Z --draft=true`. Installed apps keep
 # the version they have (allowDowngrades is false).

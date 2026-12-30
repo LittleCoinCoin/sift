@@ -135,15 +135,26 @@ Releases ship to every installed copy: Sift checks
 **Sift → Check for Updates…**. That is why a release is cut through a PR and
 verified before it goes public.
 
-1. From an up-to-date `main` with a clean tree, run `scripts/release-pr.sh`.
-   It branches `release/next`, runs `cz bump --changelog`, deletes the local
-   tag cz creates (CI is the only tag author), pushes the branch and opens a
-   PR titled `release(sift): v<X.Y.Z>`. When nothing is releasable (cz exit 3
-   or 21) it says so and exits 0.
-2. Review the new `CHANGELOG.md` section in the PR. You may edit it before
-   merging. Never edit a released section.
+The version bump goes into the last feature PR of a version. There is no
+separate release PR.
+
+1. When the feature branch is finished, rebase it onto `<remote>/main`, commit
+   everything, and run `scripts/release-pr.sh` on it. The script runs
+   `cz bump --changelog` in a temporary worktree, checks the result, deletes the
+   local tag cz creates (CI is the only tag author) and adds one
+   `release(sift): v<X.Y.Z>` commit to your branch. If anything fails, your
+   branch and files stay as they were. When nothing is releasable (cz exit 3 or
+   21) it says so and exits 0.
+2. Review the new `CHANGELOG.md` section. You may edit it, or add an
+   `### Upgrade notes` section, in a `docs(release)` commit of its own. Never
+   edit a released section. Then push and open the PR, or retitle the one that
+   is open, as `release(sift): v<X.Y.Z>, <what changed>`. The script prints the
+   commands; it never pushes.
 3. Merge with a **merge commit**. Squash and rebase merges are disabled.
-   The merge is the release decision.
+   The merge is the release decision. If `main` moves first, or the branch gets
+   more `feat`, `fix` or `perf` commits, redo the bump so that the changelog is
+   complete: drop the release commit and any notes commit with
+   `git rebase -i <remote>/main`, run the script again, then restore the notes.
 4. `.github/workflows/release.yml` then runs on `main`:
    - `decide`: releases only if neither a tag `v<X.Y.Z>` nor a published release
      exists. Every other push to `main` is a no-op.
@@ -159,6 +170,9 @@ verified before it goes public.
      public `latest.json` anonymously. If the smoke test fails, the release is
      yanked back to draft.
 
+To release changes that are already on `main`, run the script on a new branch
+cut from `<remote>/main`; the PR then carries only the release commit.
+
 Pull requests that touch the release machinery rehearse this whole pipeline
 under a `dryrun-<run id>` draft, which is deleted afterwards and never served.
 A `workflow_dispatch` run defaults to the same dry run.
@@ -169,7 +183,7 @@ A `workflow_dispatch` run defaults to the same dry run.
 previous release. Copies that already installed it stay put, because the
 updater never downgrades. The tag that publishing created remains, so
 `decide` will not release that version again: ship the fix as the next patch
-through a new release PR. Only if nothing was ever served may you delete the
+in the PR that carries it. Only if nothing was ever served may you delete the
 remote tag and re-run the workflow with `dry_run=false`.
 
 ### Known limitations
