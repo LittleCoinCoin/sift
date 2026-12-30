@@ -1,203 +1,169 @@
 #!/usr/bin/env bash
-# Cuts a release branch and opens the release PR. It never creates a tag: CI
-# is the only tag author, and it tags only when the merged PR changed the
-# version.
+# Adds the release commit to the current branch, so that the last feature PR of
+# a version also carries its version bump. Merging that PR is the release.
 #
-# Usage: scripts/release-pr.sh [--no-push] [--force]
-#   --no-push  stop after the local release commit (inspect it, then push by hand)
-#   --force    reuse an existing local `release/next` branch (its old tip is
-#              restored if this run is rolled back)
+# Usage: scripts/release-pr.sh
 #
-# Steps: fetch tags, require a clean tree, branch `release/next` from
-# <remote>/main, run `cz bump --changelog` (version files, Cargo.lock,
-# CHANGELOG.md, one `release(sift): vX.Y.Z` commit), delete the tag cz created,
-# then push and `gh pr create` unless --no-push.
+# Run it last, on a feature branch that is clean and contains <remote>/main. It
+# runs `cz bump --changelog` (version files, Cargo.lock, CHANGELOG.md, one
+# `release(sift): vX.Y.Z` commit), checks the result, and fast-forwards your
+# branch to it. It pushes nothing and opens no PR: it prints those commands, so
+# you can first add upgrade notes to the changelog in a commit of their own.
+#
+# The bump runs in a temporary worktree. Your branch and files change only in
+# the final fast-forward, after every check has passed, so a failure has nothing
+# to undo on your side. cz's tag is always deleted: CI is the only tag author.
 #
 # Nothing to release (cz exit 3 = no commits since the last tag, exit 21 =
 # commits but none bumpable) is not an error: the script says so and exits 0.
-# Any other failure rolls everything back (files, commit, tag, branch) and exits
-# non-zero with cz's exit code when cz was the cause.
+# When cz fails, the script exits with cz's exit code.
 
 set -euo pipefail
 
-BRANCH=release/next
 CZ="commitizen==4.19.1"
-NO_PUSH=0
-FORCE=0
-for arg in "$@"; do
-  case "$arg" in
-    --no-push) NO_PUSH=1 ;;
-    --force) FORCE=1 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
-    *) echo "release-pr: unknown argument: $arg (see --help)" >&2; exit 2 ;;
-  esac
-done
+
+case "${1-}" in
+  "") ;;
+  -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+  *) echo "release-pr: unknown argument: $1 (see --help)" >&2; exit 2 ;;
+esac
 
 die() { echo "release-pr: $*" >&2; exit 1; }
 
-for tool in git node uvx; do
+for tool in git node cargo uvx; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is required but not on PATH"
 done
-if [ "$NO_PUSH" -eq 0 ]; then
-  command -v gh >/dev/null 2>&1 || die "gh is required to open the PR (or pass --no-push)"
-fi
 
 cd "$(git rev-parse --show-toplevel)"
 
-# `cz bump` commits with `git commit -a`: any modified tracked file would leak
-# into the release commit, and the rollback below runs `git clean`, which is
-# only safe when the tree held nothing of the user's. Untracked files count too.
+BRANCH="$(git symbolic-ref -q --short HEAD)" || die "HEAD is detached; switch to the feature branch first"
+[ "$BRANCH" != main ] || die "on main; the bump goes through a PR, so switch to a branch first"
+
+# The bump starts from the last commit, so uncommitted work would be left out of
+# the release without a word. Untracked files count: they may be a forgotten add.
 if [ -n "$(git status --porcelain)" ]; then
   git status --short >&2
-  die "working tree is not clean; commit or stash first (cz bump commits with -a)"
+  die "working tree is not clean; commit your changes first"
 fi
 
 # Remote name: local clones call it anything (e.g. LittleCoinCoin), CI says origin.
 REMOTE="${REMOTE:-$(git config branch.main.remote || echo origin)}"
 git fetch "$REMOTE" --tags
-BASE="$(git rev-parse --verify -q "refs/remotes/$REMOTE/main^{commit}")" \
-  || die "$REMOTE/main not found after fetch"
+# --tags alone skips the branches when the remote has no default refspec.
+git fetch -q "$REMOTE" "+refs/heads/main:refs/remotes/$REMOTE/main"
+START="$(git rev-parse HEAD)"
+git merge-base --is-ancestor "refs/remotes/$REMOTE/main" "$START" \
+  || die "$BRANCH does not contain $REMOTE/main; rebase first: git rebase $REMOTE/main"
 
-# Where to return to: the current branch, or the commit when HEAD is detached.
-if ORIG="$(git symbolic-ref -q --short HEAD)"; then
-  SWITCH_BACK="git switch -q $ORIG"
-else
-  ORIG="$(git rev-parse HEAD)"
-  SWITCH_BACK="git switch -q --detach $ORIG"
+# 0 when the remote has the tag, 1 when it does not. An unreachable remote must
+# not read as "no tag".
+remote_has_tag() {
+  local out
+  out="$(git ls-remote --tags "$REMOTE" "refs/tags/$1")" || die "cannot list the tags of $REMOTE"
+  [ -n "$out" ]
+}
+
+# The version in the tree must be a released one. Otherwise it is already bumped
+# (here, or on main with its release still running) and cz would bump it again.
+CURRENT="$(node scripts/check-release-config.mjs --print-version)" \
+  || die "version files disagree (see node scripts/check-release-config.mjs)"
+if ! remote_has_tag "v$CURRENT"; then
+  die "v$CURRENT is already bumped but not released. To redo the bump on this branch, drop its release commit with git rebase -i $REMOTE/main; if main carries it, wait for its release"
 fi
-[ "$ORIG" != "$BRANCH" ] || die "already on $BRANCH; switch to another branch first"
 
-OLD_TIP=""
-if git show-ref --verify --quiet "refs/heads/$BRANCH"; then
-  [ "$FORCE" -eq 1 ] || die "branch $BRANCH already exists (delete it, or pass --force to reuse it)"
-  OLD_TIP="$(git rev-parse "refs/heads/$BRANCH")"
+nothing_to_release() {
+  case "$1" in
+    3) echo "release-pr: no commits since the last tag; nothing to release." ;;
+    21) echo "release-pr: commits since the last tag, but none is bumpable (feat, fix, perf or a breaking change); nothing to release." ;;
+    *) echo "release-pr: cz bump failed with exit code $1" >&2; exit "$1" ;;
+  esac
+  exit 0
+}
+
+NEXT="$(uvx --from "$CZ" cz bump --get-next)" || nothing_to_release $?
+TAG="v$NEXT"
+if remote_has_tag "$TAG"; then
+  die "$REMOTE already has tag $TAG; this version was already released"
+fi
+# With a leftover local tag, cz would commit and then fail to tag.
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+  die "local tag $TAG already exists (left over from an earlier run?); delete it with: git tag -d $TAG"
 fi
 
-TAGS_BEFORE="$(git tag --list)"
-STATE=idle
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/release-pr.XXXXXX")"
+WORK="$TMP/sift"
 
-# Undo everything this run did. Runs on every exit path that left STATE=started,
-# so an unexpected failure cannot strand a half-bumped tree. Never fails.
-rollback() {
-  set +e
-  # reset --hard and clean destroy work, so they run only on the branch this
-  # run created. If HEAD is anywhere else (the switch failed, or something moved
-  # HEAD), the user's own branch must not be touched.
-  if [ "$(git symbolic-ref -q HEAD)" = "refs/heads/$BRANCH" ]; then
-    git reset -q --hard "$BASE"
-    git clean -fdq
-    local t
-    for t in $(git tag --list); do
-      if ! printf '%s\n' "$TAGS_BEFORE" | grep -qxF -- "$t"; then
-        git tag -d "$t" >/dev/null
-      fi
-    done
-    $SWITCH_BACK
-  else
-    echo "release-pr: HEAD is not on $BRANCH; leaving the working tree alone" >&2
-  fi
-  if [ -n "$OLD_TIP" ]; then
-    git branch -q -f "$BRANCH" "$OLD_TIP"
-  else
-    git branch -q -D "$BRANCH"
+# Tags are shared by every worktree of the repository. Delete the new one only
+# if it points at a commit made here, never one that something else created.
+drop_tag() {
+  local tagged
+  tagged="$(git rev-parse -q --verify "refs/tags/$TAG^{commit}")" || return 0
+  if git -C "$WORK" rev-list "$START..HEAD" | grep -xF "$tagged" >/dev/null; then
+    git tag -d "$TAG" >/dev/null
   fi
 }
 cleanup() {
   local rc=$?
   trap - EXIT
-  if [ "$STATE" = started ]; then
-    [ "$rc" -eq 0 ] || echo "release-pr: failed (exit $rc), rolling back to $ORIG" >&2
-    rollback >/dev/null 2>&1 || echo "release-pr: rollback did not complete, inspect the tree" >&2
-  fi
+  set +e
+  drop_tag
+  git worktree remove --force "$WORK" >/dev/null 2>&1
+  rm -rf "$TMP"
+  git worktree prune
+  [ "$rc" -eq 0 ] || echo "release-pr: failed (exit $rc); $BRANCH was not changed" >&2
   exit "$rc"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Create the ref first, without touching the working tree: `git switch -c`
-# rewrites the tree before it learns the ref cannot be created (for example a
-# branch named `release` blocks `release/next`), which deletes the user's files
-# from the tree. If the ref cannot be created nothing has changed and STATE
-# stays idle; if only the switch fails, the rollback removes the new ref and,
-# because HEAD is not on it, leaves the user's branch and files alone.
-if [ -n "$OLD_TIP" ]; then
-  git branch -q -f --no-track "$BRANCH" "$REMOTE/main"
-else
-  git branch -q --no-track "$BRANCH" "$REMOTE/main"
-fi
-STATE=started
-git switch -q "$BRANCH"
+git worktree add -q --detach "$WORK" "$START"
+(cd "$WORK" && uvx --from "$CZ" cz bump --changelog --yes) || {
+  rc=$?
+  echo "release-pr: cz bump failed with exit code $rc" >&2
+  exit "$rc"
+}
+RELEASE="$(git -C "$WORK" rev-parse HEAD)"
 
-# A leftover local tag for the next version makes cz commit and then fail to tag
-# (exit 7). Name it up front, evaluated on <remote>/main. The rollback would
-# keep the tag either way, because it only deletes tags this run created.
-if NEXT="$(uvx --from "$CZ" cz bump --get-next 2>/dev/null)" && [ -n "$NEXT" ] \
-  && git rev-parse -q --verify "refs/tags/v$NEXT" >/dev/null; then
-  die "local tag v$NEXT already exists (left over from an earlier run?); delete it with: git tag -d v$NEXT"
-fi
+VERSION="$(node "$WORK/scripts/check-release-config.mjs" --print-version)" \
+  || die "version files disagree after the bump"
+[ "$VERSION" = "$NEXT" ] || die "expected version $NEXT after the bump, found $VERSION"
 
-set +e
-uvx --from "$CZ" cz bump --changelog --yes
-cz_rc=$?
-set -e
-case "$cz_rc" in
-  0) ;;
-  3)
-    echo "release-pr: no commits since the last tag; nothing to release."
-    exit 0 ;;
-  21)
-    echo "release-pr: commits since the last tag, but none is bumpable (feat, fix, perf or a breaking change); nothing to release."
-    exit 0 ;;
-  *)
-    echo "release-pr: cz bump failed with exit code $cz_rc" >&2
-    exit "$cz_rc" ;;
-esac
-
-VERSION="$(node scripts/check-release-config.mjs --print-version)" \
-  || die "version files disagree after the bump (see node scripts/check-release-config.mjs)"
-TAG="v$VERSION"
-
-# Defence in depth for `cz bump -a`: the release commit may touch only these.
-[ "$(git rev-list --count "$BASE..HEAD")" -eq 1 ] || die "expected exactly one release commit on $BRANCH"
-[ "$(git log -1 --format=%s)" = "release(sift): $TAG" ] || die "unexpected release commit subject: $(git log -1 --format=%s)"
-for f in $(git diff --name-only "$BASE" HEAD); do
+# cz commits with -a and runs hooks: the release commit may touch only these.
+[ "$(git rev-list --count "$START..$RELEASE")" -eq 1 ] || die "expected exactly one release commit"
+SUBJECT="$(git log -1 --format=%s "$RELEASE")"
+[ "$SUBJECT" = "release(sift): $TAG" ] || die "unexpected release commit subject: $SUBJECT"
+for f in $(git diff --name-only "$START" "$RELEASE"); do
   case "$f" in
     CHANGELOG.md|package.json|src-tauri/Cargo.toml|src-tauri/Cargo.lock) ;;
     *) die "release commit touches unexpected file: $f" ;;
   esac
 done
 
-# CI is the only tag author. Delete only the tag cz just made on this commit.
-[ "$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" || true)" = "$(git rev-parse HEAD)" ] \
-  || die "tag $TAG does not point at the release commit; not deleting it"
-git tag -d "$TAG" >/dev/null
-if git ls-remote --exit-code --tags "$REMOTE" "refs/tags/$TAG" >/dev/null 2>&1; then
-  die "$REMOTE already has tag $TAG; this version was already released"
+# The release workflow refuses a version without a changelog section.
+awk -v h="## $TAG (" 'index($0, h) == 1 { f = 1; next } /^## v/ { f = 0 } f' "$WORK/CHANGELOG.md" \
+  | grep '[^[:space:]]' >/dev/null || die "CHANGELOG.md has no '## $TAG (...)' section"
+
+drop_tag
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+  die "tag $TAG does not point at the release commit; not deleting it"
 fi
 
-NOTES="$(mktemp "${TMPDIR:-/tmp}/release-notes.XXXXXX")"
-awk -v h="## $TAG (" 'index($0, h) == 1 { f = 1; next } /^## v/ { f = 0 } f' CHANGELOG.md > "$NOTES"
-[ -n "$(tr -d '[:space:]' < "$NOTES")" ] || { rm -f "$NOTES"; die "CHANGELOG.md has no '## $TAG (...)' section"; }
+# --ff-only refuses if the branch gained commits meanwhile, or if a file it
+# would write has local changes.
+[ "$(git symbolic-ref -q --short HEAD)" = "$BRANCH" ] || die "HEAD moved off $BRANCH during the bump"
+git merge -q --ff-only "$RELEASE" || die "could not fast-forward $BRANCH to the release commit"
 
-STATE=finished
-echo "release-pr: created $BRANCH with 'release(sift): $TAG' (no local tag)."
-if [ -n "$OLD_TIP" ]; then
-  echo "release-pr: --force replaced the old $BRANCH; its previous tip $OLD_TIP is now unreferenced (keep it with: git branch <name> $OLD_TIP)."
-fi
+cat <<MSG
+release-pr: added 'release(sift): $TAG' to $BRANCH (no local tag, nothing pushed).
 
-if [ "$NO_PUSH" -eq 1 ]; then
-  rm -f "$NOTES"
-  echo "release-pr: --no-push: stopped before pushing. Inspect with: git show $BRANCH"
-  exit 0
-fi
-
-if [ "$FORCE" -eq 1 ]; then
-  git push --force-with-lease --set-upstream "$REMOTE" "$BRANCH"
-else
-  git push --set-upstream "$REMOTE" "$BRANCH"
-fi
-gh pr create --base main --head "$BRANCH" --title "release(sift): $TAG" --body-file "$NOTES"
-rm -f "$NOTES"
-$SWITCH_BACK
-echo "release-pr: opened the PR; merging it is the release decision."
+Next:
+  1. Review it: git show
+  2. Optional: add '### Upgrade notes' to the $TAG section of CHANGELOG.md, in
+     its own commit: docs(release): ...
+  3. git push --set-upstream $REMOTE $BRANCH
+     (add --force-with-lease if you rebased a branch that was already pushed)
+  4. Open the PR, or retitle the one that is open:
+     gh pr create --base main --title "release(sift): $TAG, <what changed>"
+Merging it, with a merge commit, is the release decision.
+MSG
