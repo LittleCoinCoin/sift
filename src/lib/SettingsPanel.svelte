@@ -296,7 +296,7 @@
     tabindex="0"
   >
   {#if activeTab === 'ocr'}
-  <!-- \u2500\u2500 Endpoint \u2500\u2500 -->
+  <!-- ── Endpoint ── -->
   <section class="settings-section">
     <h3 class="section-heading">API Endpoint</h3>
     <div class="field-row">
@@ -315,12 +315,12 @@
         onclick={ping}
         disabled={!url || pingStatus === 'loading'}
       >
-        {#if pingStatus === 'loading'}Pinging\u2026{:else if pingStatus === 'ok'}\u2713 Online{:else if pingStatus === 'fail'}\u2717 Offline{:else}Ping{/if}
+        {#if pingStatus === 'loading'}Pinging…{:else if pingStatus === 'ok'}✓ Online{:else if pingStatus === 'fail'}✗ Offline{:else}Ping{/if}
       </button>
     </div>
   </section>
 
-  <!-- \u2500\u2500 API Key \u2500\u2500 -->
+  <!-- ── API Key ── -->
   <section class="settings-section">
     <h3 class="section-heading">API Key</h3>
     {#if keyStored}
@@ -333,7 +333,7 @@
         <input
           class="input"
           type="password"
-          placeholder="sk-\u2026"
+          placeholder="sk-…"
           bind:value={keyInput}
           aria-label="API key"
           autocomplete="new-password"
@@ -343,7 +343,7 @@
     {/if}
   </section>
 
-  <!-- \u2500\u2500 OCR Model \u2500\u2500 -->
+  <!-- ── OCR Model ── -->
   <section class="settings-section">
     <h3 class="section-heading">OCR Model</h3>
     <div class="field-row">
@@ -357,7 +357,7 @@
         {/if}
       </select>
       <button class="btn" onclick={loadModels} disabled={!url || modelsLoading}>
-        {modelsLoading ? 'Loading\u2026' : 'Load models'}
+        {modelsLoading ? 'Loading…' : 'Load models'}
       </button>
     </div>
     {#if modelsError}
@@ -365,7 +365,7 @@
     {/if}
   </section>
   {:else if activeTab === 'text'}
-  <!-- \u2500\u2500 Text Processing Endpoint \u2500\u2500 -->
+  <!-- ── Text Processing Endpoint ── -->
   <section class="settings-section">
     <h3 class="section-heading">Text Processing Endpoint</h3>
     <div class="field-row">
@@ -379,7 +379,7 @@
     </div>
   </section>
 
-  <!-- \u2500\u2500 Text Processing API Key \u2500\u2500 -->
+  <!-- ── Text Processing API Key ── -->
   <section class="settings-section">
     <h3 class="section-heading">Text Processing API Key</h3>
     {#if extractionKeyStored}
@@ -392,7 +392,7 @@
         <input
           class="input"
           type="password"
-          placeholder="sk-\u2026"
+          placeholder="sk-…"
           bind:value={extractionKeyInput}
           aria-label="Text Processing API key"
           autocomplete="new-password"
@@ -402,7 +402,7 @@
     {/if}
   </section>
 
-  <!-- \u2500\u2500 Text Processing Model \u2500\u2500 -->
+  <!-- ── Text Processing Model ── -->
   <section class="settings-section">
     <h3 class="section-heading">Text Processing Model</h3>
     <div class="field-row">
@@ -416,7 +416,7 @@
         {/if}
       </select>
       <button class="btn" onclick={loadExtractionModels} disabled={!extractionUrl || extractionModelsLoading}>
-        {extractionModelsLoading ? 'Loading\u2026' : 'Load models'}
+        {extractionModelsLoading ? 'Loading…' : 'Load models'}
       </button>
     </div>
     {#if extractionModelsError}
@@ -424,7 +424,7 @@
     {/if}
   </section>
   {:else if activeTab === 'prompt'}
-  <!-- \u2500\u2500 System Prompt \u2500\u2500 -->
+  <!-- ── System Prompt ── -->
   <section class="settings-section">
     <h3 class="section-heading">System Prompt</h3>
     <p class="section-hint">Use <code>{'{schema_keys}'}</code> to inject the JSON schema keys into the prompt.</p>
@@ -480,7 +480,7 @@
     <button class="btn btn--secondary" onclick={addReceiptDir}>+ Add Directory</button>
   </section>
 
-  <!-- \u2500\u2500 Structured Output JSON Schema Keys \u2500\u2500 -->
+  <!-- ── Structured Output JSON Schema Keys ── -->
   <section class="settings-section">
     <h3 class="section-heading">Structured Output JSON Schema Keys</h3>
     <p class="section-hint">
@@ -500,7 +500,7 @@
           ondragend={onDragEnd}
           role="listitem"
         >
-          <span class="drag-handle" aria-hidden="true">\u2837</span>
+          <span class="drag-handle" aria-hidden="true">⠷</span>
           <span class="col-name">{k}</span>
           <button
             class="btn-icon btn--remove"
@@ -508,7 +508,7 @@
             ondragover={(e) => onDragOver(e, i)}
             ondrop={(e) => onDrop(e, i)}
             aria-label={`Remove ${k}`}
-          >\u00d7</button>
+          >×</button>
         </li>
       {/each}
     </ul>
@@ -527,7 +527,7 @@
   {/if}
   </div>
 
-  <!-- \u2500\u2500 Sticky Save footer \u2500\u2500 -->
+  <!-- ── Sticky Save footer ── -->
   <footer class="settings-footer">
     <button class="btn btn--primary btn--wide" onclick={saveSettings}>Save settings</button>
     <span class="save-msg" role="status" aria-live="polite">{saveMsg}</span>
