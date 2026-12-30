@@ -150,10 +150,12 @@ Progress sections of a roadmap README.
   updater artifacts are on. Build locally with
   `--config '{"bundle":{"createUpdaterArtifacts":false}}'`; tests use
   throwaway keys under `$TMPDIR`.
-- **Releases** reach every installed copy within seconds of launch. Cut them
-  only with `scripts/release-pr.sh`, then a PR, then a merge commit. Never
-  create `v*` tags, publish or edit releases by hand, and never re-run a
-  release with `dry_run=false` without the maintainer.
+- **Releases** reach every installed copy within seconds of launch. The version
+  bump rides in the last feature PR of a version, with no separate release PR:
+  add it on that branch with `scripts/release-pr.sh`. Merging the PR, with a
+  merge commit, is the release. Never create `v*` tags, publish or edit
+  releases by hand, and never re-run a release with `dry_run=false` without the
+  maintainer.
 - **E2E runs:**
   - never install into `/Applications`;
   - never touch the keychain service `sift` (test builds use `sift-e2e`);
