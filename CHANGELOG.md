@@ -5,6 +5,11 @@
 - **settings**: use one default field list for extraction, display and export
 - **fields**: show extracted fields in the order set in settings
 
+### Upgrade notes
+
+- **Receipt details now follow your field order.** Drag the fields in Settings, save, and receipts you have already processed show the new order too.
+- **CSV exports made with the default fields no longer have a `source_path` column.** It was always blank.
+
 ## v0.2.1 (2026-10-06)
 
 ### Fixed
